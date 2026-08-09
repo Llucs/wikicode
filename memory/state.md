@@ -9,7 +9,7 @@ Last execution state. Updated by the agent after each run.
 
 ```yaml
 last_run: 2026-08-09
-last_task: REST vs GraphQL vs gRPC
+last_task: JWT "kid" Header Parameter Injection
 last_result: completed
 current_focus: tools
 queue_empty: true
