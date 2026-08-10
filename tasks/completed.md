@@ -94,3 +94,4 @@ describes the execution in detail.
 | 2026-08-08 | testing-trophy | [testing-trophy](../docs/reports/2026/08/2026-08-08-testing-trophy.md) |
 | 2026-08-09 | REST vs GraphQL vs gRPC | [REST vs GraphQL vs gRPC](../docs/reports/2026/08/2026-08-09-rest-vs-graphql-vs-grpc.md) |
 | 2026-08-09 | JWT "kid" Header Parameter Injection | [JWT "kid" Header Parameter Injection](../docs/reports/2026/08/2026-08-09-jwt-kid-header-parameter-injection.md) |
+| 2026-08-10 | Analyze Fastify project | [Analyze Fastify project](../docs/reports/2026/08/2026-08-10-analyze-fastify-project.md) |
