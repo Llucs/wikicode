@@ -1,0 +1,302 @@
+---
+title: "Rust Programming Language: Architecture and Developer Guide"
+description: "An in-depth look at the architecture, internals, and build process of the Rust language compiler and standard library, the open-source systems programming language."
+created: 2026-08-11
+tags:
+  - rust
+  - systems-programming
+  - compiler
+  - architecture
+  - open-source
+status: stable
+---
+
+# Rust Programming Language: Architecture and Developer Guide
+
+## Overview
+
+Rust is a general-purpose systems programming language emphasizing memory safety, performance, and fearless concurrency. Unlike C/C++, Rust guarantees memory safety at compile time through its ownership and borrowing rules, without requiring a garbage collector. The language is designed to build reliable, efficient software for a wide range of targets, from embedded microcontrollers to web servers and WebAssembly modules.
+
+The primary open-source implementation is the [`rust-lang/rust`](https://github.com/rust-lang/rust) repository, which contains the compiler (`rustc`), the standard library, and a suite of tools (Cargo, Clippy, rustfmt, etc.). Development is managed by the Rust Foundation and a global community via RFCs and a structured team system.
+
+## Tech Stack
+
+Rust is famously self-hosting: the compiler is written in Rust itself, with a small amount of C/C++ for bootstrapping and low-level integration.
+
+| Component | Technology |
+|-----------|------------|
+| Compiler front-end | Rust (`rustc`) |
+| Compiler middle-end | Rust (HIR, MIR, query system) |
+| Compiler back-end | LLVM (default), Cranelift (optional), C/C++ for platform intrinsics |
+| Standard library | Rust (with C shims for OS interaction) |
+| Build system | Custom Python + Make (bootstraps with Cargo and rustc) |
+| Package manager | Cargo (also written in Rust) |
+| Documentation tooling | rustdoc (written in Rust) |
+| Repository tooling | Git, GitHub Actions, tidy checks |
+
+Because the compiler is written in Rust, it benefits from the same safety guarantees it provides to users. It uses a staged bootstrap model, where an older, stable `rustc` compiles the current source to produce a newer compiler.
+
+## Repository Structure
+
+The `rust-lang/rust` repository is large but organized into a few key top-level directories:
+
+```
+rust/
+├── compiler/          # The rustc compiler crates
+│   ├── rustc/         # Compiler driver and main entry point
+│   ├── rustc_ast/     # Parsing and AST definitions
+│   ├── rustc_hir/     # High-level IR after lowering
+│   ├── rustc_middle/  # Core data structures shared across queries
+│   ├── rustc_borrowck/# Borrow checker implementation
+│   ├── rustc_mir/     # MIR representation and MIR optimizations
+│   ├── rustc_codegen_llvm/  # LLVM backend
+│   ├── rustc_interface/     # Public APIs for driving compilation
+│   └── rustc_*        # Additional crates for typeck, const eval, etc.
+├── library/           # The standard library
+│   ├── core/          # Platform-agnostic core primitives
+│   ├── alloc/         # Heap-allocated types (Vec, Box, Rc)
+│   ├── std/           # OS-level APIs, I/O, threads
+│   └── proc_macro/    # Procedural macro support
+├── src/
+│   ├── bootstrap/     # Build bootstrap script (Python)
+│   ├── tools/         # Cargo, Clippy, rustfmt, rustdoc, etc.
+│   └── etc/           # Miscellaneous support files
+├── tests/             # Test suite, UI tests, run-make tests
+├── src/doc/           # The Rust Book and other documentation
+└── Cargo.toml         # Workspace manifest for tooling crates
+```
+
+The `compiler/` directory is a Cargo workspace, making it possible to build `rustc` with the same tooling as regular Rust projects.
+
+## How It Works Internally
+
+### Bootstrapping
+
+Because Rust needs a working compiler to compile itself, the build process uses a bootstrap chain:
+
+1. A prebuilt "stage 0" compiler (a recent stable Rust) is downloaded via `rustup`.
+2. Stage 0 compiles the `compiler/` source into a "stage 1" compiler.
+3. Stage 1 is used to compile the standard library and itself again, producing "stage 2".
+4. Stage 2 is the final, optimized compiler used for release artifacts.
+
+This process is orchestrated by `src/bootstrap/`, which is a Python script that invokes Cargo with the right environment and flags.
+
+### Compilation Pipeline
+
+`rustc` transforms source code through several intermediate representations:
+
+```
+source text
+   │  lex/parse
+   ▼
+AST (Abstract Syntax Tree)
+   │  lowering
+   ▼
+HIR (High-level IR)
+   │  type checking, trait resolution
+   ▼
+THIR / MIR (Mid-level IR)
+   │  borrow checking, optimizations
+   ▼
+LLVM IR / Cranelift IR
+   │  code generation
+   ▼
+machine code
+```
+
+- **AST**: produced by the parser, used by macros and syntax-level analysis.
+- **HIR**: desugared and semantically annotated; supports pattern matching and lifetime information.
+- **MIR**: a simplified control-flow graph with explicit borrows and moves; this is where borrow checking and many optimizations happen.
+- **LLVM IR**: generated by the backend, then optimized and lowered to native code by LLVM.
+
+### The Borrow Checker
+
+The borrow checker (`rustc_borrowck`) verifies that references do not outlive the data they point to and that no two references conflict. It operates on MIR using a dataflow analysis. The key rules:
+
+- Every value has a single owner.
+- References are either shared (`&T`) or mutable (`&mut T`), but never both at the same time.
+- References must follow lifetime constraints.
+
+This design eliminates use-after-free, dangling pointers, and data races at compile time.
+
+### The Query System
+
+Modern `rustc` uses a **query-based** architecture. Compilation tasks (e.g., "type-check this function") are structured as queries that are cached and parallelized.
+
+```rust
+// Simplified view of a rustc query
+fn type_of(tcx: TyCtxt<'_>, def_id: DefId) -> Ty<'tcx> {
+    // Compute the type of a given item
+    tcx.alloc_type(...)
+}
+```
+
+Queries form a dependency graph: when an input changes, the compiler can incrementally recompute only the affected parts. This is what makes incremental compilation possible.
+
+### Optimizations and Code Generation
+
+The default backend uses **LLVM**. `rustc_codegen_llvm` lowers MIR into LLVM IR, then lets LLVM perform its own optimization passes (inlining, vectorization, etc.). An alternative backend, `rustc_codegen_cranelift`, is available for faster debug builds. There is also a GCC-based backend (`rustc_codegen_gcc`) in active development.
+
+The design rationale behind this split is to reuse battle-tested optimization infrastructure while keeping the front-end and middle-end independently developed in Rust.
+
+## Setup Guide
+
+### Prerequisites
+
+To build Rust from source, you need:
+
+- A Rust toolchain (recommended: the latest stable from `rustup`)
+- Python 3
+- Git
+- A C++ compiler and linker (clang or GCC)
+- CMake (for LLVM)
+- curl, make, and standard build tools
+
+On Ubuntu/Debian:
+
+```bash
+sudo apt install build-essential cmake python3 git curl
+curl --proto '=https' --tlsv1.2 https://sh.rustup.rs -sSf | sh
+```
+
+### Cloning and Building
+
+```bash
+git clone https://github.com/rust-lang/rust.git
+cd rust
+./x.py setup         # configure the build
+./x.py build         # build a stage 2 compiler
+```
+
+`x.py` is the build driver (a Python wrapper around the bootstrap system). On Windows, use `x.py` via the `x.ps1` PowerShell script.
+
+To use the locally built toolchain:
+
+```bash
+rustup toolchain link local build/<host-triple>/stage2
+cargo +local build --release
+```
+
+### Testing
+
+```bash
+./x.py test          # run the whole test suite
+./x.py test tests/ui # run UI tests
+```
+
+Contributors should run `./x.py fmt` and `./x.py tidy` before submitting changes.
+
+## Key Code Insights
+
+### Ownership and Borrowing in Action
+
+The core language feature is demonstrated by a simple ownership transfer:
+
+```rust
+fn main() {
+    let s = String::from("hello");
+    let t = s;                 // s is moved into t
+    // println!("{s}");        // error: value used after move
+    println!("{t}");
+}
+```
+
+Borrowing allows read-only access without moving:
+
+```rust
+fn print_length(s: &String) {
+    println!("{}", s.len());   // borrowed immutably
+}
+
+fn main() {
+    let s = String::from("world");
+    print_length(&s);
+    println!("{s}");           // still usable
+}
+```
+
+### Zero-Cost Abstractions with Traits
+
+Traits allow generic code that compiles to the same machine code as hand-written specifics:
+
+```rust
+trait Summarizable {
+    fn summarize(&self) -> String;
+}
+
+struct Article {
+    title: String,
+}
+
+impl Summarizable for Article {
+    fn summarize(&self) -> String {
+        format!("Article: {}", self.title)
+    }
+}
+
+fn print_it<T: Summarizable>(item: T) {
+    println!("{}", item.summarize());
+}
+```
+
+Because of monomorphization, `print_it::<Article>` creates a specialized function with no virtual dispatch overhead.
+
+### Pattern Matching and `Result`
+
+Error handling without exceptions relies on algebraic types:
+
+```rust
+use std::fs::File;
+use std::io::Read;
+
+fn read_file(path: &str) -> Result<String, std::io::Error> {
+    let mut file = File::open(path)?; // `?` propagates the error
+    let mut contents = String::new();
+    file.read_to_string(&mut contents)?;
+    Ok(contents)
+}
+```
+
+The `?` operator is syntactic sugar for `match` that returns early on `Err`.
+
+### Unsafe FFI Example
+
+When interacting with C, `unsafe` isolates dangerous operations:
+
+```rust
+extern "C" {
+    fn abs(input: i32) -> i32;
+}
+
+fn main() {
+    let x = unsafe { abs(-42) };
+    println!("{}", x); // 42
+}
+```
+
+## Design Rationale and Alternatives
+
+Rust's main design goal is **memory safety without garbage collection**. This sets it apart from:
+
+- **C/C++**: Rust prevents use-after-free and data races at compile time, while offering comparable performance and zero-cost abstractions. C has no such guarantees; C++ only partially addresses them.
+- **Go**: Go has a garbage collector, simpler concurrency, and faster compile times, but cannot be used for bare-metal or real-time systems where deterministic pause times matter.
+- **Java/C#**: Both rely on GC and virtual machines; Rust has no runtime and compiles to native code.
+
+Rust's ownership model is inspired by linear types from academic languages such as Haskell and Cyclone, but it was the first mainstream language to make the model ergonomic enough for everyday use.
+
+## Ecosystem and Community
+
+- **Cargo** is the default package manager and build orchestrator, handling dependencies, testing, and publication to crates.io.
+- **Clippy** provides linting, **rustfmt** formats code, and **rustdoc** generates API docs.
+- The **Embedded Working Group** targets bare-metal microcontrollers with the `no_std` subset.
+- **WebAssembly** support via `wasm32-unknown-unknown` is first-class, making Rust a popular choice for browser and edge runtimes.
+
+The project uses an **RFC process** for significant changes, a team-based governance model, and releases a new stable version every six weeks. Each release is backwards-compatible with the previous one within an edition, with a new edition released approximately every three years (2015, 2018, 2021, and the next planned edition).
+
+## References
+
+- Official repository: <https://github.com/rust-lang/rust>
+- Rust Book: <https://doc.rust-lang.org/book/>
+- rustc Dev Guide: <https://rustc-dev-guide.rust-lang.org/>
+- Cargo documentation: <https://doc.rust-lang.org/cargo/>
+- Rust Forum: <https://users.rust-lang.org/>
