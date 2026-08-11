@@ -294,6 +294,7 @@ def list_documented_tools():
             (d / "index.md").exists()
         )
     ]
+    ]
 
 def list_documented_projects():
     pd = WORKSPACE / "projects"
