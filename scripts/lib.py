@@ -283,7 +283,16 @@ def list_documented_tools():
         return []
     return [
         d.name for d in td.iterdir()
-        if d.is_dir() and any(glob.glob(str(d / "index.*.md")) or (d / "index.md").exists())
+        def list_documented_tools():
+    td = WORKSPACE / "docs" / "tools"
+    if not td.exists():
+        return []
+    return [
+        d.name for d in td.iterdir()
+        if d.is_dir() and (
+            glob.glob(str(d / "index.*.md")) or
+            (d / "index.md").exists()
+        )
     ]
 
 def list_documented_projects():
